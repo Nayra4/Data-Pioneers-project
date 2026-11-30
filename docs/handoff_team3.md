@@ -27,3 +27,23 @@ python -m ingestion.db_source
 - Set `DB_URL`, `API_URL`, `CSV_PATH`, `DB_CSV_PATH` to match the containers.
 - Not tested inside Airflow yet.
 - `src_db_reviews` is the database source table, not part of the shared contract.
+## raw_reviews: columns and quick check
+
+Columns: review_id, source, product_id, category, review_text, rating, review_date, ingested_at.
+`source` tells where the row came from: csv, api or db. Duplicates are expected in raw_reviews (no primary key). Team 2 removes them in cleaning.
+
+Expected rows after one run: 10200 in total (csv 4080, api 3060, db 3060).
+Check it with this query:
+
+SELECT source, count(*) FROM raw_reviews GROUP BY source;
+
+Create the tables (once), from the project root in PowerShell. Use the same user and database names as in your .env:
+
+Get-Content sql\schema.sql | docker exec -i feedback-db psql -U <POSTGRES_USER> -d <POSTGRES_DB>
+
+Running `python -m ingestion.run` a second time adds the rows again. To start clean, empty the table first:
+
+TRUNCATE raw_reviews;
+
+Before running: Docker container `feedback-db` must be running and the mock API must be started:
+uvicorn mock_api.main:app --port 8000  
