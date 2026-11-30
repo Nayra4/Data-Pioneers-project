@@ -1,5 +1,5 @@
-
 import re
+import html
 import pandas as pd
 
 HTML_TAG = re.compile(r"<[^>]+>")
@@ -25,6 +25,7 @@ def clean_text(text):
     if not isinstance(text, str):
         return ""
 
+    text = html.unescape(text)
     text = text.lower()
     text = HTML_TAG.sub(" ", text)
     text = URL.sub(" ", text)
@@ -37,4 +38,4 @@ def clean_text(text):
 def clean_reviews(df):
     df = df.copy()
     df["review_text"] = df["review_text"].apply(clean_text)
-    return df
+    return df 
