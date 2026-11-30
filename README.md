@@ -51,3 +51,17 @@ Common errors:
 Sample data is in `data/sources/` (small samples only). The full Amazon Reviews 2023 dataset is not uploaded because of its license. Download it from https://amazon-reviews-2023.github.io
 
 More details: [docs/handoff_team3.md](docs/handoff_team3.md) 
+
+## Cleaning
+
+Prerequisite: ingestion has been run, so raw_reviews has 10200 rows (see the run section above).
+
+Run from the project root:
+
+python -m processing.cleaning_pipeline
+
+What it does: reads raw_reviews, cleans review_text (decodes HTML entities, lowercases, removes HTML tags, URLs and emojis, collapses spaces), flags invalid rows in is_valid, drops duplicate review_id values and duplicate texts, and writes the table clean_reviews. The table is replaced on every run.
+
+Expected output: Raw rows 10200, Valid rows 9685, Invalid rows 210, Saved rows 9895.
+
+clean_reviews columns: review_id, product_id, category, clean_text, review_date, is_valid. Invalid rows are kept and flagged, not deleted.
