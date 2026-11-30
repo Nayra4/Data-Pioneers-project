@@ -23,8 +23,17 @@ Data: [Amazon Reviews 2023](https://amazon-reviews-2023.github.io) (McAuley Lab)
 | `docs/` | Architecture diagram and documentation |
 | `tests/` | Unit tests |
 
-> Setup, usage and results sections will be added as the project progresses.
-## Ingestion
+## Ingestion: setup and run
 
 Reviews are read from three sources (CSV, REST API, PostgreSQL) and stored in `raw_reviews`.
-See [docs/handoff_team3.md](docs/handoff_team3.md) for setup and run steps.
+
+1. Create a virtual environment and install requirements:
+   pip install -r requirements.txt
+2. Copy .env.example to .env and fill in your PostgreSQL values.
+3. Create the tables by running sql/schema.sql on your PostgreSQL database.
+4. Run ingestion from the project root:
+   python -m ingestion.run
+
+Sample data is in data/sources/ (small samples only). The full Amazon Reviews 2023 dataset is not uploaded because of its license. Download it from https://amazon-reviews-2023.github.io
+
+More details: [docs/handoff_team3.md](docs/handoff_team3.md) 
