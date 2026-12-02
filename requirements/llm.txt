@@ -1,0 +1,4 @@
+# OPTIONAL Team 2 extension (ai/llm_extract.py) + Ollama installed from ollama.com
+langchain
+langchain-ollama
+pydantic>=2

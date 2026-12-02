@@ -1,0 +1,10 @@
+# Team 2 model comparison notebook (local, not in Docker)
+# CPU torch first:  pip install torch --index-url https://download.pytorch.org/whl/cpu
+transformers>=4.44
+tenacity
+pandas
+sqlalchemy
+psycopg2-binary
+scikit-learn
+matplotlib
+jupyter

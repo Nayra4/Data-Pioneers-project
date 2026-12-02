@@ -1,0 +1,12 @@
+# Local development (outside Docker): pip install -r requirements/dev.txt
+pandas
+sqlalchemy
+psycopg2-binary
+requests
+streamlit
+plotly
+pytest
+python-dotenv
+fastapi
+uvicorn
+pandera

@@ -1,0 +1,48 @@
+digraph P7 {
+  graph [rankdir=TB, fontname="Helvetica", fontsize=20, bgcolor="white", pad=0.4, nodesep=0.45, ranksep=0.5,
+         newrank=true, label="Project 7 — AI-Enhanced Customer Feedback Data Pipeline\n ", labelloc=t];
+  node  [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=12, color="#555555", penwidth=1.2, width=2.1];
+  edge  [color="#555555", arrowsize=0.8, fontname="Helvetica", fontsize=10];
+
+  subgraph cluster_src {
+    label="Sources (Team 1) · Amazon Reviews 2023 · All Beauty"; style="rounded,dashed"; color="#999999"; fontsize=13;
+    csv   [label="CSV file\ncsv_reviews.csv", fillcolor="#FFFFFF"];
+    api   [label="Mock REST API\nFastAPI container :8000", fillcolor="#FFFFFF"];
+    srcdb [label="PostgreSQL\nsrc_db_reviews", fillcolor="#FFFFFF"];
+  }
+
+  subgraph cluster_airflow {
+    label="Apache Airflow · DAG feedback_pipeline · daily 02:00 + manual · Team 3 orchestration";
+    style="rounded"; color="#E08A1E"; penwidth=2; fontsize=13;
+    ingest [label="ingest\nTeam 1", fillcolor="#D7F0DD"];
+    clean  [label="clean\nvalidate · dedup · normalize\nTeam 1", fillcolor="#D7F0DD"];
+    qc     [label="quality_check\nstops DAG on bad data\nTeam 1", fillcolor="#D7F0DD"];
+    enrich [label="enrich\nHF sentiment + confidence\nretry · Team 2", fillcolor="#E6DDF5"];
+    agg    [label="aggregate\nTeam 3", fillcolor="#FCE3C5"];
+  }
+
+  subgraph cluster_db {
+    label="PostgreSQL · feedback_db"; style="rounded"; color="#336791"; penwidth=2; fontsize=13;
+    raw  [label="raw_reviews", shape=cylinder, fillcolor="#EAF1F8"];
+    cln  [label="clean_reviews", shape=cylinder, fillcolor="#EAF1F8"];
+    enr  [label="enriched_reviews", shape=cylinder, fillcolor="#EAF1F8"];
+    fail [label="failed_inference", shape=cylinder, fillcolor="#F8E3E3"];
+    summ [label="sentiment_summary", shape=cylinder, fillcolor="#EAF1F8"];
+  }
+
+  dash [label="Streamlit + Plotly\nDashboard · Team 3", fillcolor="#FCE3C5"];
+
+  {rank=same; csv; api; srcdb;}
+  {rank=same; ingest; clean; qc; enrich; agg;}
+  {rank=same; raw; cln; enr; fail; summ;}
+
+  ingest -> clean -> qc -> enrich -> agg [penwidth=1.8];
+  csv -> ingest; api -> ingest; srcdb -> ingest;
+  ingest -> raw  [style=dashed];
+  clean  -> cln  [style=dashed];
+  enrich -> enr  [style=dashed];
+  enrich -> fail [style=dashed, color="#C0392B"];
+  agg    -> summ [style=dashed];
+  summ   -> dash [penwidth=1.8];
+  raw -> cln -> enr -> fail -> summ [style=invis];
+}

@@ -1,0 +1,9 @@
+# Installed inside the Airflow image (versions resolved by Airflow constraints)
+apache-airflow-providers-postgres
+pandas
+sqlalchemy
+psycopg2-binary
+requests
+tenacity
+pandera
+python-dotenv
