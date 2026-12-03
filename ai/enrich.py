@@ -15,7 +15,8 @@ Writes  enriched_reviews  (review_id, sentiment, confidence, model_name, process
   failed_inference row is removed, on failure its attempts are accumulated
   (given up after INFERENCE_MAX_TOTAL_ATTEMPTS).
 - The task itself fails only if the model can't load or the DB is down
-  (then Airflow's task retries kick in).
+  (then Airflow's task retries kick in). A missing torch/transformers is a
+  hard failure with a message - it never turns into fake sentiment.
 """
 from __future__ import annotations
 
@@ -27,7 +28,6 @@ import pandas as pd
 from sqlalchemy import text
 
 from ai.config import AIConfig, get_config
-from ai.sentiment import SentimentModel
 
 log = logging.getLogger(__name__)
 
@@ -56,6 +56,21 @@ VALUES (:review_id, :error_message, :attempts, :failed_at)
 """)
 
 
+def _load_model(cfg: AIConfig):
+    """Load the HF model. Fails loudly: a missing torch must never become fake data."""
+    try:
+        from ai.sentiment import SentimentModel
+    except ImportError as exc:
+        raise RuntimeError(
+            "The sentiment model needs torch + transformers: "
+            "pip install torch --index-url https://download.pytorch.org/whl/cpu "
+            "&& pip install -r requirements/ai.txt "
+            "For a demo run with fake sentiment on purpose, set USE_STUBS=true "
+            "(the stub writes model_name='stub-rating-heuristic')."
+        ) from exc
+    return SentimentModel.load(cfg=cfg)
+
+
 def load_pending(engine, cfg: AIConfig) -> pd.DataFrame:
     sql = PENDING_SQL.format(
         failed_filter=(f"AND COALESCE(f.attempts, 0) < {int(cfg.max_total_attempts)}"
@@ -66,7 +81,7 @@ def load_pending(engine, cfg: AIConfig) -> pd.DataFrame:
         return pd.read_sql(text(sql), conn)
 
 
-def run_enrichment(engine, model: SentimentModel | None = None, cfg: AIConfig | None = None) -> dict:
+def run_enrichment(engine, model: "SentimentModel | None" = None, cfg: AIConfig | None = None) -> dict:
     cfg = cfg or get_config()
     started = time.monotonic()
     pending = load_pending(engine, cfg)
@@ -75,7 +90,7 @@ def run_enrichment(engine, model: SentimentModel | None = None, cfg: AIConfig | 
         return {"enriched": 0, "failed": 0, "model": model.model_name if model else cfg.model_name,
                 "seconds": 0.0}
 
-    model = model or SentimentModel.load(cfg=cfg)
+    model = model or _load_model(cfg)
     model_name = model.model_name
     enriched = failed = 0
     log.info("enriching %d reviews with %s", len(pending), model_name)

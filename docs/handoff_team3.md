@@ -4,8 +4,10 @@
 1. `pip install -r requirements.txt`
 2. Create `.env` in the project root:
    `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `DB_URL`
-3. Start PostgreSQL:
-   `docker run -d --name feedback-db --env-file .env -p 5433:5432 -v feedback-pgdata:/var/lib/postgresql/data postgres:16`
+3. Start PostgreSQL. Two options, and `DB_URL` must match the one you pick:
+   - the whole stack: `docker compose up -d postgres` -> port **5432**
+   - only a database container (what we used on the laptop):
+     `docker run -d --name feedback-db --env-file .env -p 5433:5432 -v feedback-pgdata:/var/lib/postgresql/data postgres:16` -> port **5433**
 4. Create the tables using `sql/schema.sql`.
 
 ## Prepare the data (once)
@@ -25,7 +27,7 @@ python -m ingestion.db_source
 - Call `run_ingestion()` from `ingestion.run`.
 - The mock API must run as a service in docker-compose.
 - Set `DB_URL`, `API_URL`, `CSV_PATH`, `DB_CSV_PATH` to match the containers.
-- Not tested inside Airflow yet.
+- The DAG calls `run_ingestion()` through `common/team1_adapter.py`, which also creates `src_db_reviews` once if it is missing.
 - `src_db_reviews` is the database source table, not part of the shared contract.
 ## raw_reviews: columns and quick check
 
@@ -41,9 +43,7 @@ Create the tables (once), from the project root in PowerShell. Use the same user
 
 Get-Content sql\schema.sql | docker exec -i feedback-db psql -U <POSTGRES_USER> -d <POSTGRES_DB>
 
-Running `python -m ingestion.run` a second time adds the rows again. To start clean, empty the table first:
-
-TRUNCATE raw_reviews;
+Re-running is safe: `load_raw` truncates `raw_reviews` and reloads it, so a second run gives the same 10,200 rows (it does not add them twice).
 
 Before running: Docker container `feedback-db` must be running and the mock API must be started:
 uvicorn mock_api.main:app --port 8000  

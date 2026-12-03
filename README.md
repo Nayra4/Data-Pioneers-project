@@ -12,7 +12,7 @@ Data Engineering Capstone · Data Pioneers · team of 6 in 3 sub-teams
 
 ## 1. Quick start
 
-Requirements: **Docker Desktop**, **Git**. Python 3.11 is only needed to run scripts outside Docker.
+Requirements: **Docker Desktop**, **Git**. Python 3.11 or newer (developed on 3.13) is only needed to run scripts outside Docker.
 
 `.env` is optional. Without it, Docker uses local defaults. To change passwords or settings: `cp .env.example .env` and edit it.
 
@@ -30,13 +30,13 @@ docker compose up -d --build         # first build takes a few minutes (torch CP
 
 Run the pipeline: in Airflow, **unpause `feedback_pipeline` and click ▶ Trigger DAG**. After that it also runs daily at 02:00 Cairo time.
 
-Expected after one run: `raw_reviews` 10,200 rows (csv 4,080 · api 3,060 · db 3,060), `clean_reviews` 9,895 rows (9,685 valid, 210 invalid), and 9,685 rows in `enriched_reviews`.
+Expected after one run: `raw_reviews` 10,200 rows (csv 4,080 · api 3,060 · db 3,060), `clean_reviews` 10,000 rows (9,788 valid, 212 invalid), and 9,788 rows in `enriched_reviews`.
 
 > ⚠️ If you already ran an older version, reset the database once: `docker compose down -v`, because the table types changed to match Team 1.
 
 Faster image while testing (no torch/transformers):
 `docker compose build --build-arg INSTALL_AI=false && docker compose up -d`
-(the `enrich` step then falls back to the fake stub automatically, with a warning in the task log)
+The `enrich` task then **fails** with a message saying torch is missing. To run the pipeline with fake sentiment on purpose, set `USE_STUBS=true` in `.env`: the stub marks every row it writes with `model_name = stub-rating-heuristic` and the task log prints a warning banner. Fake numbers are never presented as model results.
 
 Stop with `docker compose down` (data is kept). To wipe the database and re-create the tables, use `docker compose down -v`.
 
@@ -60,8 +60,8 @@ ingest → clean → quality_check → enrich → aggregate
 | Task | Owner | Does | Writes |
 |---|---|---|---|
 | `ingest` | Team 1 | Reads CSV + mock API + `src_db_reviews` and unifies the columns | `raw_reviews` |
-| `clean` | Team 1 | HTML/URL/emoji removal, lowercase, validation, dedup (id + text) | `clean_reviews` |
-| `quality_check` | Team 1 | Row counts, nulls, ratings, dates, duplicates. **Bad data → the run stops** | — |
+| `clean` | Team 1 | HTML/URL/emoji removal, lowercase, validation, dedup (id, and text within the same product) | `clean_reviews` |
+| `quality_check` | Team 1 | Row counts, nulls, ratings, dates, duplicates (`quality.checks.validate_quality` raises `DataQualityError`). **Bad data → the run stops** | — |
 | `enrich` | Team 2 | HF sentiment + confidence, batch inference, retry | `enriched_reviews`, `failed_inference` |
 | `aggregate` | Team 3 | Rebuilds daily aggregates in one transaction | `sentiment_summary` |
 
@@ -75,13 +75,13 @@ The DAG calls one function per step (`common/contracts.py`). Team 1's functions 
 |---|---|---|
 | ingest | `ingestion.run.run_ingestion()` | `common.team1_adapter.run_ingestion` (also creates `src_db_reviews` once if it's missing) |
 | clean | `processing.cleaning_pipeline.run_cleaning()` | `common.team1_adapter.run_cleaning` |
-| quality_check | `quality.checks.run_quality_checks(df)` | `common.team1_adapter.run_quality_checks`. Raises if raw is empty or valid rows are under `QC_MIN_VALID_RATIO` (default 50%) |
+| quality_check | `quality.checks.validate_quality(df, clean=...)` | `common.team1_adapter.run_quality_checks`. Raises `DataQualityError` if raw is empty, more than `QC_MAX_BAD_RATING_RATIO` (10%) of ratings are outside 1-5, more than `QC_MAX_BAD_DATE_RATIO` (10%) of dates are unreadable, valid rows are under `QC_MIN_VALID_RATIO` (50%), a valid row has empty text, or `clean_reviews` has duplicate ids |
 | enrich | `ai.enrich.run_enrichment(engine)` | called directly |
 | aggregate | `analytics.aggregate.build_sentiment_summary(engine)` | called directly |
 
-Team 1's code connects via `DB_URL`, `API_URL`, `CSV_PATH` and `DB_CSV_PATH`. Inside Docker, `docker-compose.yaml` points them at the containers. Re-runs are safe: ingestion truncates and reloads `raw_reviews`, cleaning rebuilds `clean_reviews`, and enrichment only processes new reviews.
+Team 1's code connects via `DB_URL`, `API_URL`, `CSV_PATH` and `DB_CSV_PATH`. Inside Docker, `docker-compose.yaml` points them at the containers. Re-runs are safe: ingestion truncates and reloads `raw_reviews`, cleaning empties and refills `clean_reviews` (the table is not dropped, so its primary key stays), and enrichment only processes reviews that are not in `enriched_reviews` yet.
 
-If a team's code can't be imported, the DAG automatically uses a **stub** from `pipeline_stubs/`, so the full pipeline runs from day one. `USE_STUBS` in `.env` controls this: `auto` (default), `true` (always use stubs), or `false` (real modules only). ⚠️ The enrich stub fakes sentiment from the star rating (`model_name = stub-rating-heuristic`). It is not model output.
+`USE_STUBS` in `.env` decides whether the **stubs** in `pipeline_stubs/` are used: `auto` (default) and `false` run the real team code, and if a real module can't be imported the task fails with a message naming what is missing (for `enrich`: CPU torch + `requirements/ai.txt`). `true` runs the stubs on purpose, for a demo without the real code. ⚠️ The enrich stub fakes sentiment from the star rating (`model_name = stub-rating-heuristic`), logs a warning banner and returns `stub: true`. It is not model output.
 
 ---
 
@@ -100,7 +100,7 @@ Table and column names are frozen. Any change must be announced to all teams fir
 
 Notes:
 - `raw_reviews` has no primary key on purpose: duplicates are expected there, and cleaning removes them.
-- `clean_reviews` is rebuilt by cleaning on every run, so no other table holds a foreign key to it.
+- `clean_reviews` is emptied and refilled by cleaning on every run (`TRUNCATE` + append, so `review_id` stays the primary key), so no other table holds a foreign key to it.
 - Invalid rows stay in `clean_reviews` with `is_valid = FALSE` so they can be reported.
 - `review_date` is a TIMESTAMP; `sentiment_summary` groups it by day.
 - `sentiment` ∈ `positive | negative | neutral`, and `confidence` ∈ [0, 1] (enforced by CHECK constraints).
@@ -161,7 +161,7 @@ Reviews are read from three sources (CSV, REST API, PostgreSQL) and stored in `r
 
 ##### Before you run (all three must be ready)
 
-1. PostgreSQL must be running and reachable on the host and port set in `.env`. In our setup it runs in Docker (container `feedback-db`, host port 5433). Open Docker Desktop and start the container.
+1. PostgreSQL must be running and reachable on the host and port in `DB_URL`. Two setups are used: `docker compose up` gives port **5432** (database `feedback_db`), a standalone container (`docker run -p 5433:5432 ... --name feedback-db`) gives **5433**. `DB_URL` has to match the one you use.
 2. The mock API must be running. In a separate terminal, from the project root:
    uvicorn mock_api.main:app --port 8000
 3. `.env` must exist (copy `.env.example` to `.env` and fill in your PostgreSQL values).
@@ -192,9 +192,9 @@ Run from the project root:
 
 python -m processing.cleaning_pipeline
 
-What it does: reads raw_reviews, cleans review_text (decodes HTML entities, lowercases, removes HTML tags, URLs and emojis, collapses spaces), flags invalid rows in is_valid, drops duplicate review_id values and duplicate texts, and writes the table clean_reviews. The table is replaced on every run.
+What it does: reads raw_reviews, cleans review_text (decodes HTML entities, lowercases, removes HTML tags, URLs and emojis, collapses spaces), flags invalid rows in is_valid, drops duplicate review_id values and duplicate texts **for the same product** (the same words under a different product are a real, separate review, so they stay), and writes the table clean_reviews. Every run empties the table and refills it, keeping the `review_id` primary key.
 
-Expected output: Raw rows 10200, Valid rows 9685, Invalid rows 210, Saved rows 9895.
+Expected output: Raw rows 10200, Valid rows 9788, Invalid rows 212, Saved rows 10000.
 
 clean_reviews columns: review_id, product_id, category, clean_text, review_date, is_valid. Invalid rows are kept and flagged, not deleted.
 
@@ -232,7 +232,7 @@ jupyter notebook notebooks/model_eval.ipynb      # EVAL_SOURCE=csv to use the sa
 
 **Optional LLM extraction:** install Ollama, then `ollama pull llama3.2:3b`, `pip install -r requirements/llm.txt`, and `python -m ai.llm_extract --limit 50`.
 
-Tests: `pytest tests/test_ai.py`
+Tests: `pytest tests` (DB tests skip when PostgreSQL is not reachable, `test_ai` needs torch, `test_dag_integrity` needs Airflow)
 
 ### Team 3 — Orchestration, Storage, Analytics
 Docker environment, schema, DAG, aggregations, dashboard, architecture and README (this file).
@@ -246,4 +246,4 @@ _TODO: fill in after the run on the real dataset: total reviews, % valid, sentim
 ---
 
 ## Tech stack
-Python 3.11 · Apache Airflow 2.10.5 · PostgreSQL 16 · pandas · SQLAlchemy · Hugging Face Transformers (CPU) · Streamlit · Plotly · Docker Compose
+Python 3.11+ (3.13 on the dev machine) · Apache Airflow 2.10.5 · PostgreSQL 16 · pandas · SQLAlchemy · Hugging Face Transformers (CPU) · Streamlit · Plotly · Docker Compose

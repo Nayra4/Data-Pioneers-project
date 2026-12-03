@@ -3,20 +3,24 @@ Function contract between the teams and the Airflow DAG (Team 3).
 
 Every team exposes ONE entry function. The DAG imports it by the path
 below and passes a SQLAlchemy Engine. Team 1's functions have their own
-signatures, so common/team1_adapter.py wraps them into this contract. Until a team's real function
-exists, the DAG falls back to the matching stub in pipeline_stubs/,
-so the whole pipeline can run end-to-end from day one.
+signatures, so common/team1_adapter.py wraps them into this contract.
 
 | Step          | Team | Import path                                | Must do                                         | Returns                           |
 |---------------|------|--------------------------------------------|-------------------------------------------------|-----------------------------------|
 | ingest        | 1    | ingestion.run.run_ingestion()              | CSV + API + DB  ->  raw_reviews                 | int  rows inserted                |
 | clean         | 1    | processing.cleaning_pipeline.run_cleaning()| raw_reviews  ->  clean_reviews                  | (count read from the table)       |
-| quality_check | 1    | quality.checks.run_quality_checks(df)      | report; the adapter RAISES on bad data          | dict check results                |
+| quality_check | 1    | quality.checks.validate_quality(...)       | report; RAISES DataQualityError on bad data     | dict check results                |
 | enrich        | 2    | ai.enrich.run_enrichment                   | clean_reviews -> enriched_reviews / failed_inf. | dict {"enriched": n, "failed": m} |
 | aggregate     | 3    | analytics.aggregate.build_sentiment_summary| enriched + clean -> sentiment_summary           | int  summary rows                 |
 
 Rules: functions must be idempotent (safe to re-run), must not hard-code
 credentials, and must only process rows not already processed.
+
+Stubs: pipeline_stubs/ holds fake versions of some steps, for a demo run
+without the real code. They are NEVER used automatically. If a real module
+cannot be imported the step fails with a clear error; using a stub takes an
+explicit `USE_STUBS=true`, and the fake output is logged and marked
+(enrich stub: model_name = 'stub-rating-heuristic').
 """
 from __future__ import annotations
 
@@ -43,26 +47,48 @@ STUBS: dict[str, tuple[str, str]] = {
     "enrich":        ("pipeline_stubs.enrich_stub",    "run_enrichment"),
 }
 
+STUB_BANNER = (
+    "\n" + "!" * 78 +
+    "\n!! USE_STUBS=true -> step '%s' runs the FAKE stub %s.%s"
+    "\n!! Its output is NOT model output (enrich writes model_name='stub-rating-heuristic')."
+    "\n" + "!" * 78
+)
+
 
 def _import(module: str, func: str) -> Callable:
     return getattr(importlib.import_module(module), func)
 
 
 def resolve(step: str) -> Callable:
-    """Return the real team function for a step, or its stub (see USE_STUBS)."""
-    mode = os.getenv("USE_STUBS", "auto").lower()
+    """Return the real team function for a step, or its stub if USE_STUBS=true.
+
+    USE_STUBS=auto (default): real code only. If the module can't be imported
+    the step fails with a message saying what to install - it never falls back
+    to fake data silently.
+    USE_STUBS=false: same as auto.
+    USE_STUBS=true : stubs for the steps that have one (loud warning).
+    """
+    mode = os.getenv("USE_STUBS", "auto").strip().lower()
+    if mode not in ("auto", "false", "true"):
+        raise ValueError(f"USE_STUBS={mode!r} is not valid; use auto, true or false")
+
     module, func = STEPS[step]
 
-    if mode == "true" and step in STUBS:
-        log.warning("USE_STUBS=true -> step '%s' uses stub", step)
-        return _import(*STUBS[step])
+    if mode == "true":
+        if step not in STUBS:
+            raise RuntimeError(f"USE_STUBS=true but step '{step}' has no stub")
+        stub = STUBS[step]
+        log.error(STUB_BANNER, step, stub[0], stub[1])
+        return _import(*stub)
 
     try:
         fn = _import(module, func)
-        log.info("step '%s' -> %s.%s", step, module, func)
-        return fn
     except (ImportError, AttributeError) as exc:
-        if mode == "false" or step not in STUBS:
-            raise
-        log.warning("step '%s': %s.%s not available (%s) -> using stub", step, module, func, exc)
-        return _import(*STUBS[step])
+        raise RuntimeError(
+            f"step '{step}': cannot load the real code {module}.{func} ({type(exc).__name__}: {exc}). "
+            "Install what it needs (for enrich: CPU torch + requirements/ai.txt), or run with fake "
+            "data on purpose by setting USE_STUBS=true."
+        ) from exc
+
+    log.info("step '%s' -> %s.%s", step, module, func)
+    return fn

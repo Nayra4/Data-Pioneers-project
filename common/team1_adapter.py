@@ -7,7 +7,7 @@ problems raise). Team 1 code is NOT modified.
 
     ingest        -> ingestion.run.run_ingestion()
     clean         -> processing.cleaning_pipeline.run_cleaning()
-    quality_check -> quality.checks.run_quality_checks(df)  + thresholds below
+    quality_check -> quality.checks.validate_quality(...)  <- raises DataQualityError
 """
 from __future__ import annotations
 
@@ -18,11 +18,23 @@ import os
 import pandas as pd
 from sqlalchemy import inspect, text
 
+from quality.checks import DataQualityError, validate_quality  # noqa: F401  (DataQualityError re-exported)
+
 log = logging.getLogger(__name__)
 
 # quality thresholds (override from .env)
 MIN_RAW_ROWS = int(os.getenv("QC_MIN_RAW_ROWS", 1))
 MIN_VALID_RATIO = float(os.getenv("QC_MIN_VALID_RATIO", 0.5))
+
+# counts from clean_reviews that the checks need
+CLEAN_STATS_SQL = """
+SELECT COUNT(*)                                                              AS clean_rows,
+       COUNT(*) FILTER (WHERE is_valid)                                      AS valid_rows,
+       COUNT(*) FILTER (WHERE is_valid
+                        AND (clean_text IS NULL OR btrim(clean_text) = ''))  AS empty_valid_text,
+       COUNT(*) - COUNT(DISTINCT review_id)                                  AS duplicate_ids
+FROM clean_reviews
+"""
 
 
 def _jsonable(obj):
@@ -56,32 +68,19 @@ def run_cleaning(engine) -> int:
         return int(conn.execute(text("SELECT COUNT(*) FROM clean_reviews")).scalar_one())
 
 
-class DataQualityError(Exception):
-    pass
-
-
 def run_quality_checks(engine) -> dict:
-    from quality.checks import run_quality_checks as team1_checks
-
+    """Run Team 1's checks; raise DataQualityError if the data is not usable."""
     with engine.connect() as conn:
         raw = pd.read_sql(text("SELECT * FROM raw_reviews"), conn)
-        counts = conn.execute(text(
-            "SELECT COUNT(*), COUNT(*) FILTER (WHERE is_valid) FROM clean_reviews")).one()
+        clean = dict(conn.execute(text(CLEAN_STATS_SQL)).mappings().one())
 
     raw["rating"] = pd.to_numeric(raw["rating"], errors="coerce")
-    report = _jsonable(team1_checks(raw))
-    clean_rows, valid_rows = int(counts[0]), int(counts[1])
-    report["clean_rows"] = clean_rows
-    report["valid_rows"] = valid_rows
-    report["valid_ratio"] = round(valid_rows / clean_rows, 3) if clean_rows else 0.0
 
-    problems = []
-    if report["row_count"] < MIN_RAW_ROWS:
-        problems.append(f"raw_reviews has {report['row_count']} rows")
-    if valid_rows == 0:
-        problems.append("no valid rows in clean_reviews")
-    elif report["valid_ratio"] < MIN_VALID_RATIO:
-        problems.append(f"only {report['valid_ratio']:.0%} of clean rows are valid")
-    if problems:
-        raise DataQualityError("; ".join(problems) + f" | report: {report}")
-    return report
+    report = validate_quality(
+        raw,
+        clean=clean,
+        min_raw_rows=MIN_RAW_ROWS,
+        min_valid_ratio=MIN_VALID_RATIO,
+    )
+    log.info("quality ok: %s", report)
+    return _jsonable(report)
