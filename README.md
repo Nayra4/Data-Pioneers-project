@@ -241,7 +241,70 @@ Docker environment, schema, DAG, aggregations, dashboard, architecture and READM
 
 ## 8. Results
 
-_TODO: fill in after the run on the real dataset: total reviews, % valid, sentiment split, top negative products, average confidence, run time per task, plus dashboard screenshots._
+Everything below is one full run on the 10,000-review sample, on 3 December 2026, on a laptop CPU with no GPU, started with `python scripts/run_pipeline_local.py --reset`. Airflow runs the same five functions, so these are also the DAG's numbers; the DAG adds ordering, retries and run history.
+
+### 8.1 The run, step by step
+
+| Step | Time | Result |
+|---|---|---|
+| `ingest` | 2.51 s | 10,200 rows in `raw_reviews` (CSV 4,080 · API 3,060 · DB 3,060) |
+| `clean` | 1.55 s | 10,000 rows in `clean_reviews`: 9,788 valid, 212 flagged `is_valid = FALSE` |
+| `quality_check` | 0.16 s | passed, the run continued |
+| `enrich` | 2,349.75 s | 9,788 rows in `enriched_reviews`, 0 rows in `failed_inference` |
+| `aggregate` | 0.14 s | 9,781 rows in `sentiment_summary` |
+
+The whole run takes **39 min 14 s**, and 39 min 10 s of that is the model scoring 9,788 reviews on CPU, about **4.2 reviews per second**. No other step takes more than three seconds.
+
+`sentiment_summary` holds 9,781 rows because a row is one product, category, date and sentiment, so several reviews share a row. The `review_count` column adds up to all 9,788 reviews, which is the "reviews analysed" figure on the dashboard.
+
+### 8.2 Sentiment
+
+| Metric | Value |
+|---|---|
+| Positive | 68.2 % |
+| Neutral | 8.4 % |
+| Negative | 23.4 % |
+| Average confidence | 0.8728 |
+| Failed inferences | 0 |
+
+Neutral is the smallest bucket at 8.4 %, and it is the class every model in the comparison is weakest at (see 8.3). Treat the neutral share as the least reliable of the three.
+
+### 8.3 Which model, and why
+
+Three pre-trained models, the same 300-review sample, on CPU, with the same `ai/sentiment.py` code the pipeline runs. The star rating is the ground truth: 1-2 negative, 3 neutral, 4-5 positive. That caps accuracy, because some reviews carry a rating that does not match their text, so read these numbers as a comparison between models, not as the quality of the labels.
+
+| Model | Accuracy | Macro-F1 (3 classes) | Classes | Note |
+|---|---|---|---|---|
+| `nlptown/bert-base-multilingual-uncased-sentiment` | 0.88 | 0.69 | 5, mapped to 3 | best on this sample, but its neutral is the 3-star bucket |
+| `cardiffnlp/twitter-roberta-base-sentiment-latest` | 0.83 | 0.63 | 3 | **chosen**: predicts neutral natively |
+| `distilbert/distilbert-base-uncased-finetuned-sst-2-english` | 0.83 | 0.55 | 2 | no neutral class |
+
+**Production model: `cardiffnlp/twitter-roberta-base-sentiment-latest`** (set with `SENTIMENT_MODEL` in `.env`). The schema, the aggregates and the dashboard all need three classes, and this model predicts positive, neutral and negative directly: no threshold, no label mapping. nlptown scores higher on this sample, but its five-star head has to be collapsed into three classes and its neutral is simply the three-star bucket, which hides mixed reviews. DistilBERT cannot say neutral at all.
+
+The notebook computes positive/negative-only accuracy, reviews per second and a confusion matrix for each model if you want to re-run it: `notebooks/model_eval.ipynb` (`EVAL_SAMPLE`, `EVAL_SOURCE=csv` to use the CSV instead of the database).
+
+### 8.4 Per-product ranking, and why it is thin here
+
+The dashboard's worst-products chart ranks products by share of negative reviews. On this sample only two products reach 20 reviews:
+
+| Product | Category | Reviews | Negative |
+|---|---|---|---|
+| `B07C533XCW` | All Beauty | 20 | 10.0 % |
+| `B0BM4GX6TT` | All Beauty | 29 | 6.9 % |
+
+The sample has 9,788 reviews across 7,287 products, so most products carry one or two reviews. At the dashboard's minimum-review slider of 5, the bars rest on five to nine reviews each, and one review moves a bar by 11 to 20 percentage points. The 68.2 / 8.4 / 23.4 split describes the sample well; a per-product ranking needs many more reviews per product, which is a limit of the data, not of the pipeline.
+
+### 8.5 Local runner and the DAG
+
+- `python scripts/run_pipeline_local.py --reset` runs the same five functions in one process, without Airflow. It is the fastest way to test, and it prints each step's time and result.
+- Under Airflow the DAG `feedback_pipeline` owns the ordering, the retries (`retries=2` with exponential backoff; `quality_check` has 0, because bad data will not fix itself), `max_active_runs=1`, `catchup=False`, a daily run at 02:00 Cairo time, and the run history in the UI.
+- Both paths resolve the same step functions through `common/contracts.py`, which is why the numbers above are also what the DAG produces.
+
+### 8.6 Dashboard
+
+![Dashboard](docs/dashboard.png)
+
+The page reads `sentiment_summary` only: 9,788 reviews analysed, 7,287 products, 68.2 % positive, 23.4 % negative, average confidence 0.87, with the sentiment donut, the trend by day, week or month, the split by category (All Beauty and Premium Beauty) and the worst-products chart with its minimum-review slider. Volume grows sharply after 2015, which is the shape of the sample, not of the pipeline.
 
 ---
 
