@@ -14,18 +14,19 @@ Data Engineering Capstone · Data Pioneers · team of 6 in 3 sub-teams
 
 Requirements: **Docker Desktop**, **Git**. Python 3.11 is only needed to run scripts outside Docker.
 
+`.env` is optional. Without it, Docker uses local defaults. To change passwords or settings: `cp .env.example .env` and edit it.
+
 ```bash
 git clone https://github.com/Nayra4/Data-Pioneers-project.git && cd Data-Pioneers-project
-cp .env.example .env                 # then edit the passwords
 docker compose up -d --build         # first build takes a few minutes (torch CPU)
 ```
 
 | Service | URL | Login |
 |---|---|---|
-| Airflow UI | http://localhost:8080 | `AIRFLOW_ADMIN_USER` / `AIRFLOW_ADMIN_PASSWORD` from `.env` |
+| Airflow UI | http://localhost:8080 | `admin` / `admin123` (or your values in `.env`) |
 | Dashboard | http://localhost:8501 | — |
 | Mock API (Team 1 source) | http://localhost:8000/reviews | — |
-| PostgreSQL (DBeaver) | `localhost:5432`, database `feedback_db` | `POSTGRES_USER` / `POSTGRES_PASSWORD` |
+| PostgreSQL (DBeaver) | `localhost:5432`, database `feedback_db` | `p7_user` / `p7_local_pass` (or your values in `.env`) |
 
 Run the pipeline: in Airflow, **unpause `feedback_pipeline` and click ▶ Trigger DAG**. After that it also runs daily at 02:00 Cairo time.
 

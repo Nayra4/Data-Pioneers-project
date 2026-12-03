@@ -1,8 +1,9 @@
 # Project 7 - AI-Enhanced Customer Feedback Data Pipeline
 # Team 3: one command brings up PostgreSQL + Airflow + Dashboard
 #
-#   cp .env.example .env
 #   docker compose up -d --build
+#   (.env is optional: without it, local defaults are used —
+#    DB user p7_user / p7_local_pass, Airflow login admin / admin123)
 #
 # Airflow UI  -> http://localhost:8080   (user/pass from .env)
 # Dashboard   -> http://localhost:8501
@@ -14,19 +15,21 @@ x-airflow-common: &airflow-common
     context: .
     dockerfile: docker/airflow.Dockerfile
   image: project7-airflow:latest
-  env_file: .env
+  env_file:
+    - path: .env
+      required: false   # optional: works without .env (local defaults below)
   environment: &airflow-common-env
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
-    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/airflow
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER:-p7_user}:${POSTGRES_PASSWORD:-p7_local_pass}@postgres:5432/airflow
     AIRFLOW__CORE__LOAD_EXAMPLES: "false"
     AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
     AIRFLOW__CORE__DEFAULT_TIMEZONE: Africa/Cairo
     AIRFLOW__WEBSERVER__DEFAULT_UI_TIMEZONE: Africa/Cairo
     AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
     # Pipeline database (the one all teams read/write)
-    FEEDBACK_DB_URL: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${FEEDBACK_DB}
+    FEEDBACK_DB_URL: postgresql+psycopg2://${POSTGRES_USER:-p7_user}:${POSTGRES_PASSWORD:-p7_local_pass}@postgres:5432/${FEEDBACK_DB:-feedback_db}
     # Team 1 settings, pointed at the containers
-    DB_URL: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${FEEDBACK_DB}
+    DB_URL: postgresql+psycopg2://${POSTGRES_USER:-p7_user}:${POSTGRES_PASSWORD:-p7_local_pass}@postgres:5432/${FEEDBACK_DB:-feedback_db}
     API_URL: http://mock-api:8000/reviews
     CSV_PATH: /opt/airflow/project/data/sources/csv_reviews.csv
     DB_CSV_PATH: /opt/airflow/project/data/sources/db_reviews.csv
@@ -52,9 +55,14 @@ services:
   postgres:
     image: postgres:16
     container_name: p7-postgres
-    env_file: .env
+    env_file:
+    - path: .env
+      required: false   # optional: works without .env (local defaults below)
     environment:
       POSTGRES_DB: airflow            # Airflow metadata DB
+      POSTGRES_USER: ${POSTGRES_USER:-p7_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-p7_local_pass}
+      FEEDBACK_DB: ${FEEDBACK_DB:-feedback_db}
     ports:
       - "5432:5432"
     volumes:
@@ -62,7 +70,7 @@ services:
       - ./docker/init-db.sh:/docker-entrypoint-initdb.d/00-init-db.sh:ro
       - ./sql:/sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d airflow"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-p7_user} -d airflow"]
       interval: 10s
       retries: 5
       start_period: 10s
@@ -91,7 +99,7 @@ services:
         chown -R "${AIRFLOW_UID:-50000}:0" /opt/airflow/hf-cache
         airflow db migrate
         airflow users create \
-          --username "${AIRFLOW_ADMIN_USER}" --password "${AIRFLOW_ADMIN_PASSWORD}" \
+          --username "${AIRFLOW_ADMIN_USER:-admin}" --password "${AIRFLOW_ADMIN_PASSWORD:-admin123}" \
           --firstname Team --lastname Three --role Admin --email admin@example.com || true
         echo "Airflow init done"
     user: "0:0"
@@ -136,9 +144,11 @@ services:
       context: .
       dockerfile: docker/dashboard.Dockerfile
     container_name: p7-dashboard
-    env_file: .env
+    env_file:
+    - path: .env
+      required: false   # optional: works without .env (local defaults below)
     environment:
-      FEEDBACK_DB_URL: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${FEEDBACK_DB}
+      FEEDBACK_DB_URL: postgresql+psycopg2://${POSTGRES_USER:-p7_user}:${POSTGRES_PASSWORD:-p7_local_pass}@postgres:5432/${FEEDBACK_DB:-feedback_db}
     ports:
       - "8501:8501"
     depends_on:
