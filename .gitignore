@@ -23,3 +23,7 @@ models/
 .idea/
 .DS_Store
 Thumbs.db
+# Airflow / Docker runtime
+logs/*
+!logs/.gitkeep
+hf-cache/

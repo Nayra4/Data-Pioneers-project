@@ -1,0 +1,161 @@
+# Project 7 - AI-Enhanced Customer Feedback Data Pipeline
+# Team 3: one command brings up PostgreSQL + Airflow + Dashboard
+#
+#   docker compose up -d --build
+#   (.env is optional: without it, local defaults are used —
+#    DB user p7_user / p7_local_pass, Airflow login admin / admin123)
+#
+# Airflow UI  -> http://localhost:8080   (user/pass from .env)
+# Dashboard   -> http://localhost:8501
+# Mock API    -> http://localhost:8000/reviews   (Team 1's API source)
+# PostgreSQL  -> localhost:5432          (DBeaver: db = feedback_db)
+
+x-airflow-common: &airflow-common
+  build:
+    context: .
+    dockerfile: docker/airflow.Dockerfile
+  image: project7-airflow:latest
+  env_file:
+    - path: .env
+      required: false   # optional: works without .env (local defaults below)
+  environment: &airflow-common-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER:-p7_user}:${POSTGRES_PASSWORD:-p7_local_pass}@postgres:5432/airflow
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+    AIRFLOW__CORE__DEFAULT_TIMEZONE: Africa/Cairo
+    AIRFLOW__WEBSERVER__DEFAULT_UI_TIMEZONE: Africa/Cairo
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+    # Pipeline database (the one all teams read/write)
+    FEEDBACK_DB_URL: postgresql+psycopg2://${POSTGRES_USER:-p7_user}:${POSTGRES_PASSWORD:-p7_local_pass}@postgres:5432/${FEEDBACK_DB:-feedback_db}
+    # Team 1 settings, pointed at the containers
+    DB_URL: postgresql+psycopg2://${POSTGRES_USER:-p7_user}:${POSTGRES_PASSWORD:-p7_local_pass}@postgres:5432/${FEEDBACK_DB:-feedback_db}
+    API_URL: http://mock-api:8000/reviews
+    CSV_PATH: /opt/airflow/project/data/sources/csv_reviews.csv
+    DB_CSV_PATH: /opt/airflow/project/data/sources/db_reviews.csv
+    SAMPLE_CSV_PATH: /opt/airflow/project/data/sources/csv_reviews.csv
+    # Project code (teams' modules) is importable from the DAG
+    PYTHONPATH: /opt/airflow/project
+    # Hugging Face model cache (downloaded once, kept in a volume)
+    HF_HOME: /opt/airflow/hf-cache
+  volumes:
+    - hf-cache:/opt/airflow/hf-cache
+    - ./dags:/opt/airflow/dags
+    - ./logs:/opt/airflow/logs
+    - ./plugins:/opt/airflow/plugins
+    - .:/opt/airflow/project
+  user: "${AIRFLOW_UID:-50000}:0"
+  depends_on: &airflow-common-depends-on
+    postgres:
+      condition: service_healthy
+    mock-api:
+      condition: service_started
+
+services:
+  postgres:
+    image: postgres:16
+    container_name: p7-postgres
+    env_file:
+    - path: .env
+      required: false   # optional: works without .env (local defaults below)
+    environment:
+      POSTGRES_DB: airflow            # Airflow metadata DB
+      POSTGRES_USER: ${POSTGRES_USER:-p7_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-p7_local_pass}
+      FEEDBACK_DB: ${FEEDBACK_DB:-feedback_db}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - ./docker/init-db.sh:/docker-entrypoint-initdb.d/00-init-db.sh:ro
+      - ./sql:/sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-p7_user} -d airflow"]
+      interval: 10s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+  mock-api:
+    build:
+      context: .
+      dockerfile: docker/mock_api.Dockerfile
+    container_name: p7-mock-api
+    volumes:
+      - ./mock_api:/app/mock_api:ro
+      - ./data/sources:/app/data/sources:ro
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+
+  airflow-init:
+    <<: *airflow-common
+    container_name: p7-airflow-init
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        mkdir -p /opt/airflow/logs /opt/airflow/dags /opt/airflow/plugins /opt/airflow/hf-cache
+        chown -R "${AIRFLOW_UID:-50000}:0" /opt/airflow/hf-cache
+        airflow db migrate
+        airflow users create \
+          --username "${AIRFLOW_ADMIN_USER:-admin}" --password "${AIRFLOW_ADMIN_PASSWORD:-admin123}" \
+          --firstname Team --lastname Three --role Admin --email admin@example.com || true
+        echo "Airflow init done"
+    user: "0:0"
+    restart: "no"
+
+  airflow-webserver:
+    <<: *airflow-common
+    container_name: p7-airflow-webserver
+    command: webserver
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  airflow-scheduler:
+    <<: *airflow-common
+    container_name: p7-airflow-scheduler
+    command: scheduler
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8974/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: docker/dashboard.Dockerfile
+    container_name: p7-dashboard
+    env_file:
+    - path: .env
+      required: false   # optional: works without .env (local defaults below)
+    environment:
+      FEEDBACK_DB_URL: postgresql+psycopg2://${POSTGRES_USER:-p7_user}:${POSTGRES_PASSWORD:-p7_local_pass}@postgres:5432/${FEEDBACK_DB:-feedback_db}
+    ports:
+      - "8501:8501"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  pg-data:
+  hf-cache:
