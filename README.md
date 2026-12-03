@@ -4,7 +4,7 @@ An ETL pipeline that ingests Amazon product reviews from three sources (CSV, RES
 
 Data: [Amazon Reviews 2023](https://amazon-reviews-2023.github.io) (McAuley Lab), category **All Beauty**: a 10,000-review sample, split into the three sources, with errors and duplicates injected on purpose (`data/sources/`).
 
-Data Engineering Capstone · Data Pioneers · team of 6 in 3 sub-teams
+Data Engineering Capstone · Data Pioneers · team of 4 in 3 sub-teams
 
 ![Architecture](docs/architecture.png)
 
@@ -303,6 +303,12 @@ The sample has 9,788 reviews across 7,287 products, so most products carry one o
 ### 8.6 Dashboard
 
 ![Dashboard](docs/dashboard.png)
+
+*Upper half: the KPI row, the sentiment donut and the trend over time.*
+
+![Dashboard, lower half](docs/WhatsApp%20Image%202026-12-03%20at%201.34.43%20PM.jpeg)
+
+*Lower half: the split by category, the worst products by share of negative reviews, and the table behind them.*
 
 The page reads `sentiment_summary` (and counts `failed_inference` for one KPI): 9,788 reviews analysed, 7,287 products, 68.2 % positive, 23.4 % negative, average confidence 0.87, with the sentiment donut, the trend by day, week or month, the split by category (All Beauty and Premium Beauty) and the worst-products chart with its minimum-review slider. Volume grows sharply after 2015, which is the shape of the sample, not of the pipeline.
 
