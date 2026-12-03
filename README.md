@@ -81,7 +81,7 @@ The DAG calls one function per step (`common/contracts.py`). Team 1's functions 
 
 Team 1's code connects via `DB_URL`, `API_URL`, `CSV_PATH` and `DB_CSV_PATH`. Inside Docker, `docker-compose.yaml` points them at the containers. Re-runs are safe: ingestion truncates and reloads `raw_reviews`, cleaning empties and refills `clean_reviews` (the table is not dropped, so its primary key stays), and enrichment only processes reviews that are not in `enriched_reviews` yet.
 
-`USE_STUBS` in `.env` decides whether the **stubs** in `pipeline_stubs/` are used: `auto` (default) and `false` run the real team code, and if a real module can't be imported the task fails with a message naming what is missing (for `enrich`: CPU torch + `requirements/ai.txt`). `true` runs the stubs on purpose, for a demo without the real code. ⚠️ The enrich stub fakes sentiment from the star rating (`model_name = stub-rating-heuristic`), logs a warning banner and returns `stub: true`. It is not model output.
+`USE_STUBS` in `.env` decides whether the **stubs** in `pipeline_stubs/` are used: `auto` (default) and `false` run the real team code, and if a real module can't be imported the task fails with a message naming what is missing (for `enrich`: CPU torch + `requirements/ai.txt`). `true` runs the stubs on purpose, for a demo without the real code; a step that has no stub (`aggregate`) runs its real code, so a stub demo still completes. ⚠️ The enrich stub fakes sentiment from the star rating (`model_name = stub-rating-heuristic`), logs a warning banner and returns `stub: true`. It is not model output.
 
 ---
 
@@ -109,7 +109,7 @@ Notes:
 
 ## 4. Dashboard
 
-Streamlit + Plotly, reading `sentiment_summary` only:
+Streamlit + Plotly, reading `sentiment_summary`, plus one count from `failed_inference` for the failures KPI:
 - KPIs: reviews analysed, products, % positive and % negative, average model confidence, failed inferences
 - Sentiment distribution (donut)
 - Trend by day, week or month
@@ -304,7 +304,7 @@ The sample has 9,788 reviews across 7,287 products, so most products carry one o
 
 ![Dashboard](docs/dashboard.png)
 
-The page reads `sentiment_summary` only: 9,788 reviews analysed, 7,287 products, 68.2 % positive, 23.4 % negative, average confidence 0.87, with the sentiment donut, the trend by day, week or month, the split by category (All Beauty and Premium Beauty) and the worst-products chart with its minimum-review slider. Volume grows sharply after 2015, which is the shape of the sample, not of the pipeline.
+The page reads `sentiment_summary` (and counts `failed_inference` for one KPI): 9,788 reviews analysed, 7,287 products, 68.2 % positive, 23.4 % negative, average confidence 0.87, with the sentiment donut, the trend by day, week or month, the split by category (All Beauty and Premium Beauty) and the worst-products chart with its minimum-review slider. Volume grows sharply after 2015, which is the shape of the sample, not of the pipeline.
 
 ---
 

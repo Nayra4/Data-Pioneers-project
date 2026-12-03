@@ -66,7 +66,8 @@ def resolve(step: str) -> Callable:
     the step fails with a message saying what to install - it never falls back
     to fake data silently.
     USE_STUBS=false: same as auto.
-    USE_STUBS=true : stubs for the steps that have one (loud warning).
+    USE_STUBS=true : stubs for the steps that have one (loud warning); a step
+                     with no stub (aggregate) runs its real code.
     """
     mode = os.getenv("USE_STUBS", "auto").strip().lower()
     if mode not in ("auto", "false", "true"):
@@ -75,11 +76,13 @@ def resolve(step: str) -> Callable:
     module, func = STEPS[step]
 
     if mode == "true":
-        if step not in STUBS:
-            raise RuntimeError(f"USE_STUBS=true but step '{step}' has no stub")
-        stub = STUBS[step]
-        log.error(STUB_BANNER, step, stub[0], stub[1])
-        return _import(*stub)
+        if step in STUBS:
+            stub = STUBS[step]
+            log.error(STUB_BANNER, step, stub[0], stub[1])
+            return _import(*stub)
+        log.warning(
+            "USE_STUBS=true but step '%s' has no stub: running the real %s.%s", step, module, func
+        )
 
     try:
         fn = _import(module, func)

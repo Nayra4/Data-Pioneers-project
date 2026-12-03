@@ -38,3 +38,18 @@ def test_stub_output_is_marked(monkeypatch):
     assert contracts.resolve("enrich").__module__.startswith("pipeline_stubs")
     from pipeline_stubs.enrich_stub import MODEL_NAME
     assert MODEL_NAME == "stub-rating-heuristic"
+
+
+def test_step_without_a_stub_runs_the_real_code(monkeypatch):
+    """USE_STUBS=true must still complete a run: aggregate has no stub."""
+    monkeypatch.setenv("USE_STUBS", "true")
+    fn = contracts.resolve("aggregate")
+    assert fn.__module__ == "analytics.aggregate"
+    assert fn.__name__ == "build_sentiment_summary"
+
+
+def test_every_step_resolves_with_stubs_on(monkeypatch):
+    monkeypatch.setenv("USE_STUBS", "true")
+    for step in contracts.STEPS:
+        fn = contracts.resolve(step)
+        assert callable(fn)

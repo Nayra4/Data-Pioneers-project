@@ -25,7 +25,7 @@ def run_cleaning(engine) -> int:
             SELECT r.* FROM raw_reviews r
             WHERE r.review_id IS NOT NULL
               AND NOT EXISTS (SELECT 1 FROM clean_reviews c WHERE c.review_id = r.review_id)
-            ORDER BY r.raw_id
+            ORDER BY r.review_date, r.review_id
         """), conn)
     if raw.empty:
         return 0
