@@ -69,7 +69,7 @@ Settings: `retries=2` with exponential backoff (quality_check has 0 retries, sin
 
 ### How the teams plug in
 
-The DAG calls one function per step (`common/contracts.py`). Team 1's functions are used **as they are**: `common/team1_adapter.py` wraps them so they fit the DAG, and none of Team 1's code was changed.
+The DAG calls one function per step (`common/contracts.py`). Team 1's functions are used **as they are**: `common/team1_adapter.py` wraps them so they fit the DAG, and does not edit them. The later changes to quality/checks.py and processing/cleaning_pipeline.py are separate fixes, not the adapter.
 
 | Step | Team code called | Through |
 |---|---|---|
