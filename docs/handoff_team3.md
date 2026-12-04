@@ -32,7 +32,7 @@ python -m ingestion.db_source
 ## raw_reviews: columns and quick check
 
 Columns: review_id, source, product_id, category, review_text, rating, review_date, ingested_at.
-`source` tells where the row came from: csv, api or db. Duplicates are expected in raw_reviews (no primary key). Team 2 removes them in cleaning.
+`source` tells where the row came from: csv, api or db. Duplicates are expected in raw_reviews (no primary key). Team 1 removes them in cleaning.
 
 Expected rows after one run: 10200 in total (csv 4080, api 3060, db 3060).
 Check it with this query:
